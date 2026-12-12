@@ -1,0 +1,82 @@
+import json
+from pathlib import Path
+
+from researcher.agent import Note, ResearchAgent, offline_plan
+from researcher.llm import LLMClient, LLMConfig
+from researcher.text import BM25, html_to_text, sentences
+from researcher.tools import LocalCorpus
+
+CORPUS = Path(__file__).resolve().parent.parent / "sample_data" / "corpus"
+Q = "Should a small business use RAG or fine-tuning for a customer support assistant?"
+
+
+def offline():
+    return LLMClient(LLMConfig(provider="offline"))
+
+
+class ScriptedLLM(LLMClient):
+    """Fake model that answers by prompt type, so the LLM code path runs without a network."""
+
+    def __init__(self):
+        self.config = LLMConfig(provider="fake", model="fake")
+        self.calls = []
+
+    def complete(self, system, user, max_tokens=1024):
+        self.calls.append(system[:20])
+        if system.startswith("You plan"):
+            return json.dumps({"sub_questions": [
+                {"question": "What does RAG cost?", "queries": ["RAG cost per request"]},
+                {"question": "What is fine-tuning good for?", "queries": ["fine-tuning good for"]},
+            ]})
+        if system.startswith("You take research notes"):
+            if "[1]" in user:
+                return json.dumps({"notes": [
+                    {"claim": "real", "quote": user.split("\n")[3].split(". ")[0]},       # copied from source
+                    {"claim": "invented", "quote": "RAG is always 90% cheaper than fine-tuning."},  # not in source
+                ]})
+            return json.dumps({"notes": []})
+        if system.startswith("You review"):
+            return json.dumps({"gaps": []})
+        return "## Summary\n\nRAG costs are mostly ongoing [1]. Made-up source [9]."
+
+
+def test_offline_plan_handles_comparisons():
+    plan = offline_plan(Q)
+    assert len(plan) == 5 and plan[0][0] == "How does RAG work?"
+    assert "customer support assistant" in plan[-1][0]
+
+
+def test_offline_run_cites_only_real_relevant_sources():
+    agent = ResearchAgent(offline(), LocalCorpus(CORPUS))
+    report = agent.run(Q)
+    assert report.checks["invalid_citations"] == []
+    cited, total = map(int, report.checks["lines_with_citation"].split("/"))
+    assert cited == total and total > 5
+    assert "winter-roses" not in report.markdown  # the off-topic document is never cited
+    assert report.markdown.count("](https://") == report.checks["sources_cited"]
+
+
+def test_invented_quotes_are_dropped_and_bad_citations_flagged():
+    llm = ScriptedLLM()
+    report = ResearchAgent(llm, LocalCorpus(CORPUS)).run(Q)
+    claims = [n.claim for n in report.notes]
+    assert "real" in claims and "invented" not in claims
+    assert report.checks["invalid_citations"] == [9]
+
+
+def test_grounding_ignores_whitespace_differences():
+    agent = ResearchAgent(offline(), LocalCorpus(CORPUS))
+    agent.gather("RAG how it works")
+    src = next(iter(agent.sources.values()))
+    first = sentences(src.text)[0]
+    assert agent._grounded(Note("q", "c", "  " + first.replace(" ", "\n", 1), src.id))
+
+
+def test_html_to_text_strips_navigation_and_scripts():
+    title, text = html_to_text("<html><title>T</title><nav>menu</nav><script>x()</script><p>Hello world.</p></html>")
+    assert title == "T" and "Hello world." in text and "menu" not in text and "x()" not in text
+
+
+def test_bm25_ranks_relevant_doc_first():
+    bm = BM25(["roses need mulch in winter", "retrieval augmented generation uses a vector database"])
+    assert bm.top("vector database retrieval", 1)[0][0] == 1
