@@ -1,0 +1,288 @@
+"""The research agent: plan -> search -> read -> take grounded notes -> reflect -> write -> verify.
+
+Every note carries a verbatim quote from a fetched source. Quotes the model
+invents (text that is not actually in the page) are dropped before writing,
+and the final report is checked so every citation points at a real source.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import asdict, dataclass, field
+
+from .llm import LLMClient, LLMError
+from .text import BM25, sentences, tokens
+
+# ------------------------------------------------------------------ data
+
+
+@dataclass
+class Source:
+    id: int
+    url: str
+    title: str
+    text: str
+
+
+@dataclass
+class Note:
+    sub_question: str
+    claim: str
+    quote: str
+    source_id: int
+
+
+@dataclass
+class Step:
+    kind: str
+    detail: str
+    seconds: float
+
+
+@dataclass
+class Report:
+    question: str
+    sub_questions: list[str]
+    markdown: str
+    sources: list[Source]
+    notes: list[Note]
+    trace: list[Step]
+    checks: dict = field(default_factory=dict)
+
+    def trace_json(self) -> str:
+        return json.dumps(
+            {
+                "question": self.question,
+                "sub_questions": self.sub_questions,
+                "steps": [asdict(s) for s in self.trace],
+                "sources": [{"id": s.id, "url": s.url, "title": s.title} for s in self.sources],
+                "notes": [asdict(n) for n in self.notes],
+                "checks": self.checks,
+            },
+            indent=2,
+        )
+
+
+# --------------------------------------------------------------- prompts
+
+PLAN_PROMPT = """You plan web research. Split the user's question into 3-5 focused sub-questions that together
+answer it, and give 1-2 search queries for each. Return ONLY JSON:
+{"sub_questions": [{"question": "...", "queries": ["...", "..."]}]}"""
+
+NOTES_PROMPT = """You take research notes. Given a sub-question and one source text, return ONLY JSON:
+{"notes": [{"claim": "one sentence in your words", "quote": "exact sentence copied from the source"}]}
+Return at most 4 notes, only for facts that help answer the sub-question. The quote MUST be copied
+character-for-character from the source. Return {"notes": []} if nothing is relevant."""
+
+REFLECT_PROMPT = """You review research progress. Given the question and the notes gathered per sub-question,
+return ONLY JSON: {"gaps": [{"sub_question": "...", "query": "a new search query"}]}
+List at most 3 gaps, only where the notes clearly do not answer the sub-question. Return {"gaps": []} if covered."""
+
+WRITE_PROMPT = """You write a concise research brief in Markdown using ONLY the numbered notes provided.
+Structure: '## Summary' (3-4 sentences answering the question directly), then one '##' section per
+sub-question, then '## Open questions'. Cite every factual sentence with the source number in square
+brackets, like [2] or [1][3]. Do not use any facts that are not in the notes. Do not add a sources list."""
+
+# ----------------------------------------------------------------- agent
+
+def offline_plan(question: str) -> list[tuple[str, list[str]]]:
+    """Template planner used when no LLM is configured. Handles 'A or B' / 'A vs B' questions specially."""
+    q = question.strip().rstrip("?")
+    m = re.search(r"(\S+)\s+(?:or|vs\.?|versus)\s+(\S+)(?:\s+(?:for|in|to)\s+(.+))?$", q, re.I)
+    if m:
+        a, b, ctx = m.group(1), m.group(2), (m.group(3) or "").strip()
+        ctx_kw = " ".join(tokens(ctx))
+        return [
+            (f"How does {a} work?", [f"{a} how it works retrieves documents"]),
+            (f"How does {b} work and what is it good for?", [f"{b} training weights good for"]),
+            (f"How do the costs of {a} and {b} compare?", [f"cost {a} {b} upfront ongoing per request"]),
+            (f"What risks and failure modes should you plan for?", [f"risk failure hallucination security {ctx_kw}"]),
+            (f"Which should you choose{' for ' + ctx if ctx else ''}?", [f"start with {a} then {b} combine pattern {ctx_kw}"]),
+        ]
+    topic = " ".join(tokens(q))
+    return [
+        (f"What is it and how does it work? ({q})", [f"{topic} how it works"]),
+        (f"What are the benefits? ({q})", [f"{topic} benefits advantages"]),
+        (f"What are the costs, risks and limitations? ({q})", [f"{topic} costs risks limitations"]),
+        (f"What do practitioners recommend? ({q})", [f"{topic} recommend best practice"]),
+    ]
+
+
+class ResearchAgent:
+    def __init__(self, llm: LLMClient, search, results_per_query: int = 4, max_sources: int = 10,
+                 max_rounds: int = 2, notes_per_sub_question: int = 3):
+        self.llm, self.search = llm, search
+        self.k, self.max_sources, self.max_rounds = results_per_query, max_sources, max_rounds
+        self.notes_per_sq = notes_per_sub_question
+        self.sources: dict[str, Source] = {}
+        self.trace: list[Step] = []
+        self._used: set[str] = set()
+
+    # -- helpers
+    def _log(self, kind: str, detail: str, t0: float) -> None:
+        self.trace.append(Step(kind, detail, round(time.perf_counter() - t0, 3)))
+        print(f"  [{kind}] {detail}")
+
+    # -- 1. plan
+    def plan(self, question: str) -> list[tuple[str, list[str]]]:
+        t0 = time.perf_counter()
+        if not self.llm.is_offline:
+            try:
+                data = self.llm.complete_json(PLAN_PROMPT, question, 800)
+                plan = [(s["question"], list(s.get("queries") or [s["question"]])[:2]) for s in data["sub_questions"]][:5]
+                if plan:
+                    self._log("plan", f"{len(plan)} sub-questions (llm)", t0)
+                    return plan
+            except (LLMError, KeyError, TypeError) as exc:
+                print(f"  ! planning failed, using template plan: {exc}")
+        plan = offline_plan(question)
+        self._log("plan", f"{len(plan)} sub-questions (template)", t0)
+        return plan
+
+    # -- 2. search + read
+    def gather(self, query: str) -> list[Source]:
+        t0 = time.perf_counter()
+        found = []
+        try:
+            results = self.search.search(query, self.k)
+        except Exception as exc:  # network/API errors should not kill the run
+            self._log("search", f"{query!r} failed: {exc}", t0)
+            return found
+        for r in results:
+            if r.url in self.sources:
+                found.append(self.sources[r.url])
+                continue
+            if len(self.sources) >= self.max_sources:
+                break
+            try:
+                title, text = self.search.fetch(r.url)
+            except Exception as exc:
+                self._log("fetch", f"skip {r.url}: {exc}", t0)
+                continue
+            if len(text) < 200:
+                continue
+            src = Source(len(self.sources) + 1, r.url, title or r.title, text[:20000])
+            self.sources[r.url] = src
+            found.append(src)
+        self._log("search", f"{query!r} -> {len(results)} results, {len(self.sources)} sources read so far", t0)
+        return found
+
+    # -- 3. notes
+    def take_notes(self, sub_q: str, sources: list[Source], query: str = "") -> list[Note]:
+        t0 = time.perf_counter()
+        notes: list[Note] = []
+        if not self.llm.is_offline:
+            for src in sources:
+                try:
+                    data = self.llm.complete_json(NOTES_PROMPT, f"Sub-question: {sub_q}\n\nSource [{src.id}] {src.title}\n{src.text[:8000]}", 800)
+                    for n in data.get("notes", []):
+                        notes.append(Note(sub_q, str(n.get("claim", "")), str(n.get("quote", "")), src.id))
+                except LLMError as exc:
+                    print(f"  ! notes failed for source {src.id}: {exc}")
+        else:
+            cands = [(s, src) for src in sources for s in sentences(src.text) if s not in self._used]
+            if cands:
+                bm = BM25([c[0] for c in cands])
+                for i, _ in bm.top(f"{sub_q} {query}", self.notes_per_sq):
+                    s, src = cands[i]
+                    notes.append(Note(sub_q, s, s, src.id))
+                    self._used.add(s)
+        kept = [n for n in notes if self._grounded(n)]
+        dropped = len(notes) - len(kept)
+        self._log("notes", f"{len(kept)} grounded notes{f', {dropped} dropped (quote not in source)' if dropped else ''} for: {sub_q[:60]}", t0)
+        return kept[: self.notes_per_sq + 2]
+
+    def _grounded(self, n: Note) -> bool:
+        src = next((s for s in self.sources.values() if s.id == n.source_id), None)
+        norm = lambda x: re.sub(r"\s+", " ", x).strip().lower()
+        return bool(src and n.quote and norm(n.quote) in norm(src.text))
+
+    # -- 4. reflect
+    def reflect(self, question: str, notes_by_sq: dict[str, list[Note]]) -> list[tuple[str, str]]:
+        t0 = time.perf_counter()
+        gaps: list[tuple[str, str]] = []
+        if not self.llm.is_offline:
+            try:
+                summary = {sq: [n.claim for n in ns] for sq, ns in notes_by_sq.items()}
+                data = self.llm.complete_json(REFLECT_PROMPT, json.dumps({"question": question, "notes": summary}), 500)
+                gaps = [(g["sub_question"], g["query"]) for g in data.get("gaps", []) if g.get("sub_question") in notes_by_sq][:3]
+            except (LLMError, KeyError, TypeError) as exc:
+                print(f"  ! reflection failed: {exc}")
+        else:
+            gaps = [(sq, " ".join(tokens(sq))) for sq, ns in notes_by_sq.items() if len(ns) < 2]
+        self._log("reflect", f"{len(gaps)} gaps to research further", t0)
+        return gaps
+
+    # -- 5. write
+    def write(self, question: str, notes_by_sq: dict[str, list[Note]]) -> str:
+        t0 = time.perf_counter()
+        if not self.llm.is_offline:
+            numbered = "\n".join(
+                f"- [{n.source_id}] ({sq}) {n.claim}" for sq, ns in notes_by_sq.items() for n in ns
+            )
+            try:
+                md = self.llm.complete(WRITE_PROMPT, f"Question: {question}\n\nNotes:\n{numbered}", 2000)
+                self._log("write", "report drafted (llm)", t0)
+                return md.strip()
+            except LLMError as exc:
+                print(f"  ! writing failed, using extractive report: {exc}")
+        parts = ["## Summary", "", "_Extractive summary (offline mode): the most relevant sentences from the sources, quoted as written._", ""]
+        for sq, ns in notes_by_sq.items():
+            if ns:
+                parts.append(f"- {ns[0].quote} [{ns[0].source_id}]")
+        for sq, ns in notes_by_sq.items():
+            parts += ["", f"## {sq.split(' (')[0]}", ""]
+            for n in ns[1:]:
+                parts.append(f"- {n.quote} [{n.source_id}]")
+        thin = [sq.split(" (")[0] for sq, ns in notes_by_sq.items() if len(ns) < 2]
+        parts += ["", "## Open questions", ""]
+        parts += [f"- Sources found little on: {t}" for t in thin] or ["- None flagged by the agent."]
+        self._log("write", "report assembled (extractive)", t0)
+        return "\n".join(parts)
+
+    # -- 6. verify
+    def verify(self, md: str) -> dict:
+        ids = {s.id for s in self.sources.values()}
+        cited = [int(x) for x in re.findall(r"\[(\d+)\]", md)]
+        bad = sorted({c for c in cited if c not in ids})
+        body = [l for l in md.splitlines() if l.strip() and not l.startswith(("#", "_")) and "Open questions" not in l]
+        factual = [l for l in body if not l.startswith("- Sources found little") and not l.startswith("- None flagged")]
+        with_cite = [l for l in factual if re.search(r"\[\d+\]", l)]
+        return {
+            "citations": len(cited),
+            "invalid_citations": bad,
+            "sources_cited": len(set(cited) & ids),
+            "sources_read": len(ids),
+            "lines_with_citation": f"{len(with_cite)}/{len(factual)}",
+        }
+
+    # -- the loop
+    def run(self, question: str) -> Report:
+        self.sources, self.trace, self._used = {}, [], set()
+        plan = self.plan(question)
+        notes_by_sq: dict[str, list[Note]] = {}
+        for sq, queries in plan:
+            found: dict[int, Source] = {}
+            for q in queries:
+                for s in self.gather(q):
+                    found[s.id] = s
+            notes_by_sq[sq] = self.take_notes(sq, list(found.values()), " ".join(queries))
+        for _ in range(self.max_rounds - 1):
+            gaps = self.reflect(question, notes_by_sq)
+            if not gaps:
+                break
+            for sq, q in gaps:
+                extra = self.take_notes(sq, self.gather(q), q)
+                have = {(n.source_id, n.quote) for n in notes_by_sq[sq]}
+                notes_by_sq[sq] += [n for n in extra if (n.source_id, n.quote) not in have]
+        md = self.write(question, notes_by_sq)
+        used = sorted({int(x) for x in re.findall(r"\[(\d+)\]", md)})
+        srcs = sorted(self.sources.values(), key=lambda s: s.id)
+        refs = "\n".join(f"{s.id}. [{s.title}]({s.url})" for s in srcs if s.id in used)
+        full = f"# {question}\n\n{md}\n\n## Sources\n\n{refs}\n"
+        checks = self.verify(md)
+        self.trace.append(Step("verify", json.dumps(checks), 0.0))
+        print(f"  [verify] {checks}")
+        notes = [n for ns in notes_by_sq.values() for n in ns]
+        return Report(question, [sq for sq, _ in plan], full, srcs, notes, self.trace, checks)
