@@ -156,6 +156,24 @@ def _check_public_host(request: httpx.Request) -> None:
 _TEXT_TYPES = ("text/html", "application/xhtml+xml", "text/plain", "text/markdown")
 
 
+_META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([\w.:-]+)""", re.I)
+
+
+def _decode(body: bytes, charset: str | None, html: bool = True) -> str:
+    """Decode with the header's charset, else the page's own <meta charset>, else UTF-8.
+
+    Many older sites declare windows-1252 only in a meta tag; read as UTF-8 their curly quotes and
+    accented letters turn into replacement characters, and quotes no longer match the source.
+    An unknown charset name falls back to UTF-8 instead of failing the page.
+    """
+    if not charset and html and (m := _META_CHARSET.search(body[:4096])):
+        charset = m.group(1).decode("ascii", "ignore")
+    try:
+        return body.decode(charset or "utf-8", errors="replace")
+    except LookupError:
+        return body.decode("utf-8", errors="replace")
+
+
 def fetch_page(url: str, max_bytes: int = 2_000_000, transport: httpx.BaseTransport | None = None) -> tuple[str, str]:
     """Download a web page and return (title, readable text).
 
@@ -177,7 +195,8 @@ def fetch_page(url: str, max_bytes: int = 2_000_000, transport: httpx.BaseTransp
                 body += chunk
                 if len(body) >= max_bytes:
                     break
-            text = body[:max_bytes].decode(r.encoding or "utf-8", errors="replace")
+            charset = r.charset_encoding  # only what the Content-Type header says, None if it says nothing
+            text = _decode(body[:max_bytes], charset, html=ctype not in ("text/plain", "text/markdown"))
     if ctype in ("text/plain", "text/markdown"):
         return url, text
     return html_to_text(text)

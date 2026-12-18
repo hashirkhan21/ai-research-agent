@@ -75,3 +75,16 @@ def test_table_cells_and_block_tags_do_not_glue_words_together():
     )
     lines = [line for line in text.splitlines() if line]
     assert lines == ["Plan Price", "Pro $20", "Limits", "Ten seats.", "Annual billing."]
+
+
+@pytest.mark.parametrize("ctype, body, expected", [
+    ("text/html", '<meta charset="windows-1252"><p>The \u201cfree tier\u201d ends.</p>'.encode("cp1252"),
+     "The \u201cfree tier\u201d ends."),
+    ("text/html; charset=utf8mb4", "<p>Caf\u00e9 pricing.</p>".encode("utf-8"), "Caf\u00e9 pricing."),
+    ("text/html", "<p>Caf\u00e9 pricing.</p>".encode("utf-8"), "Caf\u00e9 pricing."),
+])
+def test_page_charset_comes_from_the_header_or_the_meta_tag(monkeypatch, ctype, body, expected):
+    _dns(monkeypatch, {"example.com": "93.184.216.34"})
+    t = _transport(lambda req: httpx.Response(200, headers={"content-type": ctype}, content=body))
+    _, text = fetch_page("https://example.com/p", transport=t)
+    assert text == expected
