@@ -260,3 +260,13 @@ def test_notes_are_taken_in_parallel_but_kept_in_source_order():
     notes = agent.take_notes("q", srcs)
     assert llm.peak > 1 and _time.perf_counter() - t0 < 0.05 * 6
     assert [n.source_id for n in notes][:3] == [1, 2, 3]
+
+
+def test_quotes_with_plain_typography_still_count_as_grounded():
+    from researcher.agent import Source
+    agent = ResearchAgent(offline(), LocalCorpus(CORPUS))
+    src = Source(1, "https://e.example/a", "t", "It\u2019s the \u201cbest\u201d option \u2014 for now\u2026 at\u00a0least.")
+    agent.sources = {src.url: src}
+    assert agent._grounded(Note("q", "c", 'It\'s the "best" option - for now... at least.', 1))
+    assert not agent._grounded(Note("q", "c", "It's the worst option.", 1))
+    assert not agent._grounded(Note("q", "c", "   ", 1))

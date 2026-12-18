@@ -157,6 +157,17 @@ def clean_brief(md: str) -> str:
     return text.strip()
 
 
+_TYPOGRAPHY = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u2032": "'",
+                             "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2033": '"',
+                             "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " ", "\u2026": "..."})
+
+
+def normalize_quote(text: str) -> str:
+    """Compare quotes the way a reader would: models routinely turn curly quotes, dashes and
+    non-breaking spaces into plain ones, which made real quotes look invented."""
+    return re.sub(r"\s+", " ", text.translate(_TYPOGRAPHY)).strip().lower()
+
+
 def checks_footer(checks: dict) -> str:
     """A short, honest note at the end of every brief, so a reader sees the checks without the trace file."""
     cited, total = checks["lines_with_citation"].split("/")
@@ -271,8 +282,7 @@ class ResearchAgent:
 
     def _grounded(self, n: Note) -> bool:
         src = next((s for s in self.sources.values() if s.id == n.source_id), None)
-        norm = lambda x: re.sub(r"\s+", " ", x).strip().lower()
-        return bool(src and n.quote and norm(n.quote) in norm(src.text))
+        return bool(src and n.quote.strip() and normalize_quote(n.quote) in normalize_quote(src.text))
 
     # -- 4. reflect
     def reflect(self, question: str, notes_by_sq: dict[str, list[Note]]) -> list[tuple[str, str]]:
