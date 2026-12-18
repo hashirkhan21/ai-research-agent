@@ -36,6 +36,10 @@ def sentences(text: str) -> list[str]:
 
 class _TextExtractor(HTMLParser):
     SKIP = {"script", "style", "nav", "footer", "header", "aside", "noscript", "form", "svg", "template", "iframe"}
+    # Tags that start a new line, so "<td>Pro</td><td>$20</td>" or "</h4><p>" don't glue words together.
+    BLOCK = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "br", "div", "tr", "section", "article", "main",
+             "blockquote", "pre", "ul", "ol", "dl", "dt", "dd", "table", "figcaption", "hr"}
+    CELL = {"td", "th"}
 
     def __init__(self):
         super().__init__()
@@ -49,12 +53,16 @@ class _TextExtractor(HTMLParser):
             self.depth += 1
         if tag == "title" and not self.depth and not self.title:  # not an <svg><title> icon label
             self._in_title = True
-        if tag in ("p", "li", "h1", "h2", "h3", "br", "div", "tr"):
+        if tag in self.BLOCK:
             self.parts.append("\n")
+        elif tag in self.CELL:
+            self.parts.append(" ")
 
     def handle_endtag(self, tag):
         if tag in self.SKIP and self.depth:
             self.depth -= 1
+        if tag in self.BLOCK:
+            self.parts.append("\n")
         if tag == "title":
             self._in_title = False
 
@@ -68,7 +76,8 @@ class _TextExtractor(HTMLParser):
 def html_to_text(html: str) -> tuple[str, str]:
     p = _TextExtractor()
     p.feed(html)
-    text = re.sub(r"\n\s*\n+", "\n\n", "".join(p.parts))
+    text = re.sub(r"[ \t]*\n[ \t]*", "\n", "".join(p.parts))
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return p.title.strip(), text.strip()
 
 

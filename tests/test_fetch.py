@@ -64,3 +64,14 @@ def test_caps_how_much_is_read(monkeypatch):
 def test_rejects_non_http_schemes():
     with pytest.raises(FetchError):
         fetch_page("file:///etc/passwd")
+
+
+def test_table_cells_and_block_tags_do_not_glue_words_together():
+    from researcher.text import html_to_text
+
+    _, text = html_to_text(
+        "<table><tr><td>Plan</td><td>Price</td></tr><tr><td>Pro</td><td>$20</td></tr></table>"
+        "<h4>Limits</h4><p>Ten seats.</p><section>Annual billing.</section>"
+    )
+    lines = [line for line in text.splitlines() if line]
+    assert lines == ["Plan Price", "Pro $20", "Limits", "Ten seats.", "Annual billing."]
