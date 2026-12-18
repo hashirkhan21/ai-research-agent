@@ -1,5 +1,7 @@
 # Research Agent: question in, cited brief out
 
+[![tests](https://github.com/hashirkhan21/ai-research-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/hashirkhan21/ai-research-agent/actions/workflows/tests.yml)
+
 An AI agent that takes a research question, breaks it into sub-questions, searches the web, reads the pages,
 takes notes backed by exact quotes, checks for gaps and searches again, then writes a Markdown brief where
 every factual line cites its source. Built for market research, competitor scans, due-diligence summaries
@@ -112,9 +114,14 @@ The off-topic gardening article in the corpus is never cited.
 
 ## Tests
 
+GitHub Actions runs the suite on Python 3.11 and 3.13 for every push and pull request (no API keys needed).
+
 `pytest -q` runs the whole agent offline and with a scripted fake model. It checks that invented quotes are
 dropped, that a citation to a source that does not exist is flagged, that the off-topic document is never
 cited, and that HTML cleaning and BM25 ranking behave.
+`tests/test_llm_client.py` fakes the HTTP layer to check the LLM client's retry rules: rate limits,
+5xx errors and timeouts are retried, a bad key fails at once.
+
 
 ## Extending
 
