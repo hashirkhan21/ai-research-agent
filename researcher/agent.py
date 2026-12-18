@@ -142,7 +142,7 @@ class ResearchAgent:
                 if plan:
                     self._log("plan", f"{len(plan)} sub-questions (llm)", t0)
                     return plan
-            except (LLMError, KeyError, TypeError) as exc:
+            except (LLMError, KeyError, TypeError, AttributeError) as exc:
                 print(f"  ! planning failed, using template plan: {exc}")
         plan = offline_plan(question)
         self._log("plan", f"{len(plan)} sub-questions (template)", t0)
@@ -184,8 +184,12 @@ class ResearchAgent:
             for src in sources:
                 try:
                     data = self.llm.complete_json(NOTES_PROMPT, f"Sub-question: {sub_q}\n\nSource [{src.id}] {src.title}\n{src.text[:8000]}", 800)
-                    for n in data.get("notes", []):
-                        notes.append(Note(sub_q, str(n.get("claim", "")), str(n.get("quote", "")), src.id))
+                    raw = data.get("notes") if isinstance(data, dict) else None
+                    if not isinstance(raw, list):
+                        raise LLMError(f"expected a list of notes, got {type(raw).__name__}")
+                    for n in raw:
+                        if isinstance(n, dict) and n.get("quote"):
+                            notes.append(Note(sub_q, str(n.get("claim") or n["quote"]), str(n["quote"]), src.id))
                 except LLMError as exc:
                     print(f"  ! notes failed for source {src.id}: {exc}")
         else:
@@ -214,8 +218,9 @@ class ResearchAgent:
             try:
                 summary = {sq: [n.claim for n in ns] for sq, ns in notes_by_sq.items()}
                 data = self.llm.complete_json(REFLECT_PROMPT, json.dumps({"question": question, "notes": summary}), 500)
-                gaps = [(g["sub_question"], g["query"]) for g in data.get("gaps", []) if g.get("sub_question") in notes_by_sq][:3]
-            except (LLMError, KeyError, TypeError) as exc:
+                gaps = [(g["sub_question"], g["query"]) for g in data.get("gaps", [])
+                        if isinstance(g, dict) and g.get("sub_question") in notes_by_sq and g.get("query")][:3]
+            except (LLMError, KeyError, TypeError, AttributeError) as exc:
                 print(f"  ! reflection failed: {exc}")
         else:
             gaps = [(sq, " ".join(tokens(sq))) for sq, ns in notes_by_sq.items() if len(ns) < 2]

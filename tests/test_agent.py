@@ -97,3 +97,22 @@ def test_grouped_citations_count_and_list_their_sources():
     assert report.checks["lines_with_citation"] == "1/2"
     assert report.checks["sources_cited"] == 2 and report.checks["invalid_citations"] == []
     assert report.markdown.split("## Sources")[1].count("](") == 2  # both grouped sources are listed
+
+
+def test_malformed_model_json_never_crashes_the_run():
+    class Sloppy(ScriptedLLM):
+        def complete(self, system, user, max_tokens=1024):
+            if system.startswith("You plan"):
+                return json.dumps({"sub_questions": "RAG vs fine-tuning"})   # a string, not a list
+            if system.startswith("You take research notes"):
+                if "[1]" in user:
+                    quote = user.split("\n")[3].split(". ")[0]
+                    return json.dumps({"notes": ["a bare string", {"claim": "no quote"}, {"quote": quote}]})
+                return json.dumps({"notes": {"claim": "x"}})                  # a dict, not a list
+            if system.startswith("You review"):
+                return json.dumps({"gaps": ["not a dict", {"sub_question": "unknown"}]})
+            return super().complete(system, user, max_tokens)
+
+    report = ResearchAgent(Sloppy(), LocalCorpus(CORPUS)).run(Q)
+    assert len(report.sub_questions) == 5  # fell back to the template plan
+    assert report.notes and all(n.quote for n in report.notes)  # only usable notes kept, claim falls back to quote
