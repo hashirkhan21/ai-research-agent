@@ -90,10 +90,10 @@ research-agent: llm=offline search=local
   [write] report assembled (extractive)
   [verify] {'citations': 15, 'invalid_citations': [], 'sources_cited': 5, 'sources_read': 7, 'lines_with_citation': '15/15'}
 
-done in 0.00s -> reports/should-a-small-business-use-rag-or-fine-tuning-for-a-custome.md (+ .trace.json)
+done in 0.00s -> reports/should-a-small-business-use-rag-or-fine-tuning-for-a-14e586.md (+ .trace.json)
 ```
 
-Excerpt of the brief it wrote (`reports/should-a-small-business-use-rag-or-fine-tuning-for-a-custome.md`):
+Excerpt of the brief it wrote (`reports/should-a-small-business-use-rag-or-fine-tuning-for-a-14e586.md`):
 
 ```markdown
 ## How do the costs of RAG and fine-tuning compare?

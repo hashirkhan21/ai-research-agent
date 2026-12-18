@@ -126,6 +126,9 @@ def test_report_file_name_never_empty():
     assert slugify("RAG or fine-tuning?") == "rag-or-fine-tuning"
     assert slugify("كيف تعمل نماذج اللغة؟").startswith("report-")
     assert not slugify("a" * 59 + " b").endswith("-")
+    long_a = slugify("Should a small business use RAG or fine-tuning for a customer support assistant?")
+    long_b = slugify("Should a small business use RAG or fine-tuning for a customer sales assistant?")
+    assert long_a != long_b and len(long_a) <= 60 and long_a.startswith("should-a-small-business-use-rag")
 
 
 @pytest.mark.parametrize("argv, env, message", [

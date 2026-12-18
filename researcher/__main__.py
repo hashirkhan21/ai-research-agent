@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import time
@@ -13,8 +14,14 @@ from .tools import make_search
 
 
 def slugify(question: str) -> str:
-    """File name for a report; falls back to a timestamp when the question has no latin letters or digits."""
-    slug = re.sub(r"[^a-z0-9]+", "-", question.lower()).strip("-")[:60].strip("-")
+    """File name for a report; falls back to a timestamp when the question has no latin letters or digits.
+
+    A long question is cut short and given a few characters of its hash, so two questions that start the
+    same way ("...for a customer support assistant?" and "...for a sales assistant?") get two files.
+    """
+    slug = re.sub(r"[^a-z0-9]+", "-", question.lower()).strip("-")
+    if len(slug) > 60:
+        slug = slug[:53].strip("-") + "-" + hashlib.sha1(question.strip().encode("utf-8")).hexdigest()[:6]
     return slug or time.strftime("report-%Y%m%d-%H%M%S")
 
 
