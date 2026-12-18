@@ -352,3 +352,14 @@ def test_the_same_quote_twice_from_one_source_is_one_note():
     report = ResearchAgent(Repeats(), LocalCorpus(CORPUS)).run(Q)
     pairs = [(n.source_id, " ".join(n.quote.split())) for n in report.notes if n.sub_question == "What does RAG cost?"]
     assert pairs and len(pairs) == len(set(pairs))
+
+
+@pytest.mark.parametrize("title, url, expected", [
+    ("Pricing", "https://a.example/p", "[Pricing](https://a.example/p)"),
+    ("[PDF] Pricing  guide", "https://a.example/p", "[\\[PDF\\] Pricing guide](https://a.example/p)"),
+    ("Wiki", "https://en.wiki.example/RAG_(AI)", "[Wiki](<https://en.wiki.example/RAG_(AI)>)"),
+    ("", "https://a.example/a b", "[https://a.example/a b](https://a.example/a%20b)"),
+])
+def test_source_links_stay_valid_markdown(title, url, expected):
+    from researcher.agent import md_link
+    assert md_link(title, url) == expected

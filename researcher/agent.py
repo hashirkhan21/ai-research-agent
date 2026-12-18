@@ -168,6 +168,15 @@ def normalize_quote(text: str) -> str:
     return re.sub(r"\s+", " ", text.translate(_TYPOGRAPHY)).strip().lower()
 
 
+def md_link(title: str, url: str) -> str:
+    """A Markdown link that survives page titles like "[PDF] Pricing" and URLs with brackets or spaces."""
+    text = re.sub(r"([\\\[\]])", r"\\\1", " ".join(title.split()) or url)
+    target = url.replace("<", "%3C").replace(">", "%3E").replace(" ", "%20")
+    if "(" in target or ")" in target:
+        target = f"<{target}>"
+    return f"[{text}]({target})"
+
+
 def checks_footer(checks: dict) -> str:
     """A short, honest note at the end of every brief, so a reader sees the checks without the trace file."""
     cited, total = checks["lines_with_citation"].split("/")
@@ -396,7 +405,7 @@ class ResearchAgent:
         md = self.write(question, notes_by_sq)
         used = sorted(set(citation_ids(md)))
         srcs = sorted(self.sources.values(), key=lambda s: s.id)
-        refs = "\n".join(f"{s.id}. [{s.title}]({s.url})" for s in srcs if s.id in used)
+        refs = "\n".join(f"{s.id}. {md_link(s.title, s.url)}" for s in srcs if s.id in used)
         checks = self.verify(md)
         full = f"# {question}\n\n{md}\n\n## Sources\n\n{refs}\n\n{checks_footer(checks)}\n"
         self.trace.append(Step("verify", json.dumps(checks), 0.0))
