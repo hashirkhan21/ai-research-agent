@@ -270,3 +270,13 @@ def test_quotes_with_plain_typography_still_count_as_grounded():
     assert agent._grounded(Note("q", "c", 'It\'s the "best" option - for now... at least.', 1))
     assert not agent._grounded(Note("q", "c", "It's the worst option.", 1))
     assert not agent._grounded(Note("q", "c", "   ", 1))
+
+
+def test_abbreviations_do_not_split_a_sentence():
+    text = ("According to the U.S. Census Bureau, retail sales rose 3% in 2024. "
+            "Dr. Smith of Acme said growth will continue next year. Sales peaked on Jan. 5 and stayed flat after that.")
+    assert sentences(text) == [
+        "According to the U.S. Census Bureau, retail sales rose 3% in 2024.",
+        "Dr. Smith of Acme said growth will continue next year.",
+        "Sales peaked on Jan. 5 and stayed flat after that.",
+    ]

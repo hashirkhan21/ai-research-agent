@@ -28,9 +28,22 @@ def tokens(text: str) -> list[str]:
     return [_stem(t) for t in re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)?", text.lower()) if t not in STOP and len(t) > 1]
 
 
+# A period after these is not the end of a sentence: "Dr. Smith", "the U.S. Census", "Jan. 5".
+_NO_BREAK = re.compile(
+    r"(?:\b(?:mr|mrs|ms|dr|prof|st|sr|jr|vs|no|fig|approx|est|dept|e\.g|i\.e|"
+    r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)|\b[A-Z])\.$",
+    re.I,
+)
+
+
 def sentences(text: str) -> list[str]:
     text = re.sub(r"\s+", " ", text).strip()
-    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])", text)
+    parts: list[str] = []
+    for piece in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])", text):
+        if parts and _NO_BREAK.search(parts[-1]):
+            parts[-1] += " " + piece
+        else:
+            parts.append(piece)
     return [p.strip() for p in parts if 30 <= len(p.strip()) <= 400]
 
 
