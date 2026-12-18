@@ -88,3 +88,15 @@ def test_page_charset_comes_from_the_header_or_the_meta_tag(monkeypatch, ctype, 
     t = _transport(lambda req: httpx.Response(200, headers={"content-type": ctype}, content=body))
     _, text = fetch_page("https://example.com/p", transport=t)
     assert text == expected
+
+
+@pytest.mark.parametrize("ctype, body, title", [
+    ("text/plain", b"Plain notes about pricing.", ""),
+    ("text/markdown", b"Intro line\n\n# Pricing guide #\n\nPlans start at 10 dollars.", "Pricing guide"),
+    ("text/markdown", b"No heading here.", ""),
+])
+def test_text_pages_do_not_use_the_url_as_their_title(monkeypatch, ctype, body, title):
+    _dns(monkeypatch, {"docs.example.com": "93.184.216.34"})
+    t = _transport(lambda req: httpx.Response(200, content=body, headers={"content-type": ctype}))
+    got, text = fetch_page("https://docs.example.com/pricing.txt", transport=t)
+    assert got == title and text == body.decode()

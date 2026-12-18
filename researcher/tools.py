@@ -198,7 +198,10 @@ def fetch_page(url: str, max_bytes: int = 2_000_000, transport: httpx.BaseTransp
             charset = r.charset_encoding  # only what the Content-Type header says, None if it says nothing
             text = _decode(body[:max_bytes], charset, html=ctype not in ("text/plain", "text/markdown"))
     if ctype in ("text/plain", "text/markdown"):
-        return url, text
+        # No <title> to read: a Markdown file's first heading, else "" so the search result's title is used
+        # (the URL used to stand in as the title and showed up as such in the Sources list).
+        heading = re.search(r"^#\s+(.+?)\s*#*\s*$", text[:4096], re.M) if ctype == "text/markdown" else None
+        return (heading.group(1) if heading else ""), text
     return html_to_text(text)
 
 
