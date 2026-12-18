@@ -295,3 +295,24 @@ def test_offline_report_says_so_when_the_sources_miss_the_topic():
     report = ResearchAgent(offline(), LocalCorpus(CORPUS)).run("zzqx flibber")
     assert "The sources searched had nothing on this question." in report.markdown
     assert report.notes == [] and report.checks["citations"] == 0
+
+
+def test_a_page_that_failed_is_not_fetched_again_in_the_same_run():
+    from researcher.tools import SearchResult
+
+    fetched = []
+
+    class Flaky:
+        def search(self, query, k):
+            return [SearchResult("https://slow.example/page", "Slow"), SearchResult("https://tiny.example/", "Tiny")]
+
+        def fetch(self, url):
+            fetched.append(url)
+            if "slow" in url:
+                raise TimeoutError("read timed out")
+            return "Tiny", "too short"
+
+    agent = ResearchAgent(offline(), Flaky())
+    agent.gather("first query")
+    agent.gather("second query")
+    assert sorted(fetched) == ["https://slow.example/page", "https://tiny.example/"]

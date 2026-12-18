@@ -194,6 +194,7 @@ class ResearchAgent:
         self.trace: list[Step] = []
         self._used: set[str] = set()
         self._topic: set[str] = set()   # keywords of the question, for the offline relevance check
+        self._skipped: set[str] = set()  # pages that failed to load or had too little text, this run
 
     # -- helpers
     def _log(self, kind: str, detail: str, t0: float) -> None:
@@ -232,14 +233,18 @@ class ResearchAgent:
                 if self.sources[key] not in found:
                     found.append(self.sources[key])
                 continue
+            if key in self._skipped:  # failed or too short earlier in this run: a second try costs another timeout
+                continue
             if len(self.sources) >= self.max_sources:
                 break
             try:
                 title, text = self.search.fetch(r.url)
             except Exception as exc:
+                self._skipped.add(key)
                 self._log("fetch", f"skip {r.url}: {exc}", t0)
                 continue
             if len(text) < 200:
+                self._skipped.add(key)
                 continue
             src = Source(len(self.sources) + 1, r.url, title or r.title, text[:20000])
             self.sources[key] = src
@@ -357,7 +362,7 @@ class ResearchAgent:
     # -- the loop
     def run(self, question: str) -> Report:
         self.sources, self.trace, self._used, self._searched = {}, [], set(), set()
-        self._topic = set(tokens(question))
+        self._topic, self._skipped = set(tokens(question)), set()
         plan = self.plan(question)
         notes_by_sq: dict[str, list[Note]] = {}
         for sq, queries in plan:
