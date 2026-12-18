@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from researcher.agent import Note, ResearchAgent, offline_plan
+from researcher.agent import Note, ResearchAgent, citation_ids, offline_plan
 from researcher.llm import LLMClient, LLMConfig
 from researcher.text import BM25, html_to_text, sentences
 from researcher.tools import LocalCorpus
@@ -80,3 +80,20 @@ def test_html_to_text_strips_navigation_and_scripts():
 def test_bm25_ranks_relevant_doc_first():
     bm = BM25(["roses need mulch in winter", "retrieval augmented generation uses a vector database"])
     assert bm.top("vector database retrieval", 1)[0][0] == 1
+
+
+def test_citation_ids_reads_grouped_forms():
+    assert citation_ids("A [2]. B [1][3]. C [1, 4]. D [5; 6]. Year [2024 report] is not a citation.") == [2, 1, 3, 1, 4, 5, 6]
+
+
+def test_grouped_citations_count_and_list_their_sources():
+    class GroupedCitations(ScriptedLLM):
+        def complete(self, system, user, max_tokens=1024):
+            if system.startswith("You write"):
+                return "## Summary\n\nRAG costs are mostly ongoing [1, 2].\nUnsupported line."
+            return super().complete(system, user, max_tokens)
+
+    report = ResearchAgent(GroupedCitations(), LocalCorpus(CORPUS)).run(Q)
+    assert report.checks["lines_with_citation"] == "1/2"
+    assert report.checks["sources_cited"] == 2 and report.checks["invalid_citations"] == []
+    assert report.markdown.split("## Sources")[1].count("](") == 2  # both grouped sources are listed

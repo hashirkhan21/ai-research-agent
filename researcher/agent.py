@@ -86,6 +86,14 @@ brackets, like [2] or [1][3]. Do not use any facts that are not in the notes. Do
 
 # ----------------------------------------------------------------- agent
 
+_CITE_RE = re.compile(r"\[(\d+(?:\s*[,;]\s*\d+)*)\]")
+
+
+def citation_ids(md: str) -> list[int]:
+    """Every source number cited in a brief: [2], [1][3], and the [1, 3] / [1; 3] forms models often use."""
+    return [int(x) for group in _CITE_RE.findall(md) for x in re.split(r"\s*[,;]\s*", group)]
+
+
 def offline_plan(question: str) -> list[tuple[str, list[str]]]:
     """Template planner used when no LLM is configured. Handles 'A or B' / 'A vs B' questions specially."""
     q = question.strip().rstrip("?")
@@ -244,11 +252,11 @@ class ResearchAgent:
     # -- 6. verify
     def verify(self, md: str) -> dict:
         ids = {s.id for s in self.sources.values()}
-        cited = [int(x) for x in re.findall(r"\[(\d+)\]", md)]
+        cited = citation_ids(md)
         bad = sorted({c for c in cited if c not in ids})
         body = [l for l in md.splitlines() if l.strip() and not l.startswith(("#", "_")) and "Open questions" not in l]
         factual = [l for l in body if not l.startswith("- Sources found little") and not l.startswith("- None flagged")]
-        with_cite = [l for l in factual if re.search(r"\[\d+\]", l)]
+        with_cite = [l for l in factual if citation_ids(l)]
         return {
             "citations": len(cited),
             "invalid_citations": bad,
@@ -277,7 +285,7 @@ class ResearchAgent:
                 have = {(n.source_id, n.quote) for n in notes_by_sq[sq]}
                 notes_by_sq[sq] += [n for n in extra if (n.source_id, n.quote) not in have]
         md = self.write(question, notes_by_sq)
-        used = sorted({int(x) for x in re.findall(r"\[(\d+)\]", md)})
+        used = sorted(set(citation_ids(md)))
         srcs = sorted(self.sources.values(), key=lambda s: s.id)
         refs = "\n".join(f"{s.id}. [{s.title}]({s.url})" for s in srcs if s.id in used)
         full = f"# {question}\n\n{md}\n\n## Sources\n\n{refs}\n"
