@@ -20,6 +20,26 @@ class SearchResult:
     snippet: str = ""
 
 
+def _results(items, snippet_key: str, k: int) -> list[SearchResult]:
+    """Turn a search API's result list into SearchResults, skipping entries that cannot be read.
+
+    One malformed entry (no URL, a non-web link, a null title) used to raise and lose the whole query.
+    """
+    out: list[SearchResult] = []
+    seen: set[str] = set()
+    for x in items if isinstance(items, list) else []:
+        if not isinstance(x, dict):
+            continue
+        url = str(x.get("url") or "").strip()
+        if not url.lower().startswith(("http://", "https://")) or url in seen:
+            continue
+        seen.add(url)
+        out.append(SearchResult(url, str(x.get("title") or ""), str(x.get(snippet_key) or "")))
+        if len(out) >= k:
+            break
+    return out
+
+
 class LocalCorpus:
     """Offline search over markdown files with `url:` / `title:` front matter (used for the demo and tests)."""
 
@@ -61,7 +81,7 @@ class TavilySearch:
         r = httpx.post("https://api.tavily.com/search", timeout=30,
                        json={"api_key": self.api_key, "query": query, "max_results": k})
         r.raise_for_status()
-        return [SearchResult(x["url"], x.get("title", ""), x.get("content", "")) for x in r.json().get("results", [])]
+        return _results((r.json() or {}).get("results"), "content", k)
 
     fetch = staticmethod(lambda url: fetch_page(url))
 
@@ -77,8 +97,7 @@ class BraveSearch:
                       params={"q": query, "count": k},
                       headers={"X-Subscription-Token": self.api_key, "Accept": "application/json"})
         r.raise_for_status()
-        return [SearchResult(x["url"], x.get("title", ""), x.get("description", ""))
-                for x in r.json().get("web", {}).get("results", [])]
+        return _results(((r.json() or {}).get("web") or {}).get("results"), "description", k)
 
     fetch = staticmethod(lambda url: fetch_page(url))
 
