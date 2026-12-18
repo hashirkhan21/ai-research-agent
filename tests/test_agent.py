@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from researcher.agent import Note, ResearchAgent, citation_ids, offline_plan
+from researcher.agent import Note, ResearchAgent, citation_ids, clean_brief, offline_plan
 from researcher.llm import LLMClient, LLMConfig
 from researcher.text import BM25, html_to_text, sentences
 from researcher.tools import LocalCorpus
@@ -218,3 +218,13 @@ def test_icon_titles_and_inline_svg_do_not_leak_into_the_page():
     assert title == "Pricing guide"
     assert "Plans start at ten dollars." in text
     assert "icon" not in text and "hidden row" not in text and "Close" not in text
+
+
+def test_clean_brief_removes_fences_titles_and_model_sources():
+    raw = ("```markdown\n# RAG or fine-tuning?\n\n## Summary\n\nStart with RAG [1].\n\n"
+           "## Sources\n\n1. Some page\n2. Another\n\n## Open questions\n\n- Cost at scale.\n```")
+    out = clean_brief(raw)
+    assert out.startswith("## Summary") and "```" not in out and "# RAG" not in out
+    assert "Some page" not in out and "## Open questions" in out and "Cost at scale" in out
+    assert clean_brief("## Summary\n\nPlain [2].") == "## Summary\n\nPlain [2]."
+    assert clean_brief("## Summary\n\nSee references below [1].") == "## Summary\n\nSee references below [1]."

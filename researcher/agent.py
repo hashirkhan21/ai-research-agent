@@ -138,6 +138,24 @@ def offline_plan(question: str) -> list[tuple[str, list[str]]]:
     ]
 
 
+_OWN_SOURCES_RE = re.compile(r"^#{1,3}\s*(sources|references|bibliography)\b.*?(?=^#{1,2}\s|\Z)", re.I | re.M | re.S)
+
+
+def clean_brief(md: str) -> str:
+    """Tidy a model-written brief before the agent adds its own title, Sources list and checks.
+
+    Models often wrap the answer in a ```markdown fence, repeat the question as a '# ' title, or add
+    their own sources list despite being told not to; each would show up twice or as raw Markdown.
+    """
+    text = md.strip()
+    fence = re.fullmatch(r"```[\w-]*\s*\n(.*?)\n?```", text, re.S)
+    if fence:
+        text = fence.group(1).strip()
+    text = re.sub(r"\A#\s[^\n]*\n+", "", text)  # a leading H1 title; the agent writes the question as the title
+    text = _OWN_SOURCES_RE.sub("", text)
+    return text.strip()
+
+
 def checks_footer(checks: dict) -> str:
     """A short, honest note at the end of every brief, so a reader sees the checks without the trace file."""
     cited, total = checks["lines_with_citation"].split("/")
@@ -274,9 +292,11 @@ class ResearchAgent:
                 f"- [{n.source_id}] ({sq}) {n.claim}" for sq, ns in notes_by_sq.items() for n in ns
             )
             try:
-                md = self.llm.complete(WRITE_PROMPT, f"Question: {question}\n\nNotes:\n{numbered}", 2000)
-                self._log("write", "report drafted (llm)", t0)
-                return md.strip()
+                md = clean_brief(self.llm.complete(WRITE_PROMPT, f"Question: {question}\n\nNotes:\n{numbered}", 2000))
+                if md:
+                    self._log("write", "report drafted (llm)", t0)
+                    return md
+                print("  ! writer returned an empty brief, using extractive report")
             except LLMError as exc:
                 print(f"  ! writing failed, using extractive report: {exc}")
         parts = ["## Summary", "", "_Extractive summary (offline mode): the most relevant sentences from the sources, quoted as written._", ""]
