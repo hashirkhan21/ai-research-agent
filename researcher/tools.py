@@ -1,8 +1,10 @@
 """Tools the agent can call: web search (Tavily, Brave, or a local corpus) and page fetching."""
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
+import socket
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -81,17 +83,57 @@ class BraveSearch:
     fetch = staticmethod(lambda url: fetch_page(url))
 
 
-def fetch_page(url: str, max_bytes: int = 2_000_000) -> tuple[str, str]:
-    """Download a web page and return (title, readable text). Only http(s) URLs."""
+class FetchError(ValueError):
+    pass
+
+
+def _check_public_host(request: httpx.Request) -> None:
+    """Refuse URLs that point at this machine or a private network (also checked on every redirect).
+
+    Search results and redirects come from the open web, so a page could try to make the
+    agent read http://127.0.0.1, a router admin page or a cloud metadata address.
+    """
+    if request.url.scheme not in ("http", "https"):
+        raise FetchError(f"refusing to fetch non-http URL: {request.url}")
+    host = request.url.host
+    try:
+        infos = socket.getaddrinfo(host, request.url.port or (443 if request.url.scheme == "https" else 80))
+    except socket.gaierror as exc:
+        raise FetchError(f"cannot resolve {host}: {exc}") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not ip.is_global:
+            raise FetchError(f"refusing to fetch {host}: it resolves to a non-public address ({ip})")
+
+
+_TEXT_TYPES = ("text/html", "application/xhtml+xml", "text/plain", "text/markdown")
+
+
+def fetch_page(url: str, max_bytes: int = 2_000_000, transport: httpx.BaseTransport | None = None) -> tuple[str, str]:
+    """Download a web page and return (title, readable text).
+
+    Only public http(s) hosts, only HTML or plain text (a PDF or image would come back as
+    noise), and at most ``max_bytes`` are read, however large the response is.
+    """
     if not url.startswith(("http://", "https://")):
-        raise ValueError(f"refusing to fetch non-http URL: {url}")
-    with httpx.Client(follow_redirects=True, timeout=20,
+        raise FetchError(f"refusing to fetch non-http URL: {url}")
+    with httpx.Client(follow_redirects=True, max_redirects=5, timeout=20, transport=transport,
+                      event_hooks={"request": [_check_public_host]},
                       headers={"User-Agent": "research-agent/0.1 (+https://github.com)"}) as c:
-        r = c.get(url)
-        r.raise_for_status()
-        if "html" not in r.headers.get("content-type", "html"):
-            return url, r.text[:max_bytes]
-        return html_to_text(r.text[:max_bytes])
+        with c.stream("GET", url) as r:
+            r.raise_for_status()
+            ctype = r.headers.get("content-type", "text/html").split(";")[0].strip().lower()
+            if ctype not in _TEXT_TYPES:
+                raise FetchError(f"skipping {url}: unsupported content type {ctype}")
+            body = b""
+            for chunk in r.iter_bytes():
+                body += chunk
+                if len(body) >= max_bytes:
+                    break
+            text = body[:max_bytes].decode(r.encoding or "utf-8", errors="replace")
+    if ctype in ("text/plain", "text/markdown"):
+        return url, text
+    return html_to_text(text)
 
 
 def make_search(backend: str, corpus: str | None = None):

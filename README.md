@@ -15,6 +15,9 @@ and "what should we choose" questions, where a client needs an answer they can v
   how many factual lines carry a citation. The result is saved with the report.
 - **Full trace**: each run writes `*.trace.json` with the plan, every search, every note and its quote,
   and the checks, so a reviewer can see why the brief says what it says.
+- **Safe fetching**: pages are read only from public http(s) hosts (checked again on every redirect, so a
+  result cannot point the agent at `localhost`, a private network or a cloud metadata address), only HTML or
+  plain text is read, and each page is capped at 2 MB.
 - **Bounded**: caps on sources, results per query and research rounds keep cost and run time predictable.
 
 ## How it works
