@@ -40,3 +40,38 @@ def test_empty_or_odd_responses_give_no_results(monkeypatch):
         _fake(monkeypatch, payload)
         assert TavilySearch(api_key="x").search("q") == []
         assert BraveSearch(api_key="x").search("q") == []
+
+
+def _resp(code, headers=None):
+    return httpx.Response(code, json={"results": [{"url": "https://ok.example/1"}]}, headers=headers or {},
+                          request=httpx.Request("POST", "https://api.example.com"))
+
+
+def test_search_api_retries_rate_limits_and_server_errors():
+    from researcher.tools import _call_search_api
+    waits = []
+    replies = iter([_resp(429, {"retry-after": "3"}), _resp(503), _resp(200)])
+    r = _call_search_api(lambda: next(replies), sleep=waits.append)
+    assert r.status_code == 200 and waits == [3.0, 4]
+
+
+def test_search_api_gives_up_and_does_not_retry_bad_keys():
+    import pytest
+    from researcher.tools import _call_search_api
+    calls = []
+
+    def bad_key():
+        calls.append(1)
+        return _resp(401)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _call_search_api(bad_key, sleep=lambda s: None)
+    assert len(calls) == 1
+    with pytest.raises(httpx.HTTPStatusError):
+        _call_search_api(lambda: _resp(500), attempts=2, sleep=lambda s: None)
+
+    def drop():
+        raise httpx.ConnectError("reset")
+
+    with pytest.raises(httpx.ConnectError):
+        _call_search_api(drop, attempts=2, sleep=lambda s: None)

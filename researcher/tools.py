@@ -5,6 +5,7 @@ import ipaddress
 import os
 import re
 import socket
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,6 +72,32 @@ class LocalCorpus:
         return self.docs[url]
 
 
+def _call_search_api(send, attempts: int = 3, sleep=time.sleep) -> httpx.Response:
+    """Send a search API request, retrying rate limits (429), server errors and dropped connections.
+
+    Search APIs on free or small plans return 429 under bursts; without a retry the whole query was lost.
+    Other 4xx errors (a bad key, say) are raised straight away.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            r = send()
+        except httpx.TransportError:
+            if attempt == attempts:
+                raise
+        else:
+            if r.status_code != 429 and r.status_code < 500:
+                r.raise_for_status()
+                return r
+            if attempt == attempts:
+                r.raise_for_status()
+            wait = r.headers.get("retry-after", "")
+            if wait.isdigit():
+                sleep(min(float(wait), 30))
+                continue
+        sleep(min(2 ** attempt, 30))
+    raise RuntimeError("unreachable")
+
+
 class TavilySearch:
     name = "tavily"
 
@@ -78,9 +105,8 @@ class TavilySearch:
         self.api_key = api_key or os.environ["TAVILY_API_KEY"]
 
     def search(self, query: str, k: int = 5) -> list[SearchResult]:
-        r = httpx.post("https://api.tavily.com/search", timeout=30,
-                       json={"api_key": self.api_key, "query": query, "max_results": k})
-        r.raise_for_status()
+        r = _call_search_api(lambda: httpx.post("https://api.tavily.com/search", timeout=30,
+                                                json={"api_key": self.api_key, "query": query, "max_results": k}))
         return _results((r.json() or {}).get("results"), "content", k)
 
     fetch = staticmethod(lambda url: fetch_page(url))
@@ -93,10 +119,9 @@ class BraveSearch:
         self.api_key = api_key or os.environ["BRAVE_API_KEY"]
 
     def search(self, query: str, k: int = 5) -> list[SearchResult]:
-        r = httpx.get("https://api.search.brave.com/res/v1/web/search", timeout=30,
-                      params={"q": query, "count": k},
-                      headers={"X-Subscription-Token": self.api_key, "Accept": "application/json"})
-        r.raise_for_status()
+        r = _call_search_api(lambda: httpx.get("https://api.search.brave.com/res/v1/web/search", timeout=30,
+                                               params={"q": query, "count": k},
+                                               headers={"X-Subscription-Token": self.api_key, "Accept": "application/json"}))
         return _results(((r.json() or {}).get("web") or {}).get("results"), "description", k)
 
     fetch = staticmethod(lambda url: fetch_page(url))
