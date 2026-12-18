@@ -363,3 +363,26 @@ def test_the_same_quote_twice_from_one_source_is_one_note():
 def test_source_links_stay_valid_markdown(title, url, expected):
     from researcher.agent import md_link
     assert md_link(title, url) == expected
+
+
+def test_a_gap_naming_its_sub_question_loosely_is_still_researched():
+    corpus = LocalCorpus(CORPUS)
+    queries = []
+
+    class Counting:
+        def search(self, q, k=5):
+            queries.append(q)
+            return corpus.search(q, k)
+
+        fetch = staticmethod(corpus.fetch)
+
+    class LooseReviewer(ScriptedLLM):
+        def complete(self, system, user, max_tokens=1024):
+            if system.startswith("You review"):
+                return json.dumps({"gaps": [{"sub_question": "what does RAG cost", "query": "RAG  hosting cost"},
+                                            {"sub_question": "Unknown question", "query": "ignored"},
+                                            {"sub_question": "What does RAG cost?", "query": 7}]})
+            return super().complete(system, user, max_tokens)
+
+    ResearchAgent(LooseReviewer(), Counting(), max_rounds=2).run(Q)
+    assert "RAG hosting cost" in queries and "ignored" not in queries

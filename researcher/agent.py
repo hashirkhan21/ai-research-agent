@@ -168,6 +168,10 @@ def normalize_quote(text: str) -> str:
     return re.sub(r"\s+", " ", text.translate(_TYPOGRAPHY)).strip().lower()
 
 
+def _key(sub_question: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", sub_question.lower()).split())
+
+
 def md_link(title: str, url: str) -> str:
     """A Markdown link that survives page titles like "[PDF] Pricing" and URLs with brackets or spaces."""
     text = re.sub(r"([\\\[\]])", r"\\\1", " ".join(title.split()) or url)
@@ -324,8 +328,15 @@ class ResearchAgent:
             try:
                 summary = {sq: [n.claim for n in ns] for sq, ns in notes_by_sq.items()}
                 data = self.llm.complete_json(REFLECT_PROMPT, json.dumps({"question": question, "notes": summary}), 500)
-                gaps = [(g["sub_question"], g["query"]) for g in data.get("gaps", [])
-                        if isinstance(g, dict) and g.get("sub_question") in notes_by_sq and g.get("query")][:3]
+                # Models echo the sub-question back with small changes (case, spacing, a dropped "?"),
+                # so match it loosely to the planned one instead of dropping the gap.
+                known = {_key(sq): sq for sq in notes_by_sq}
+                for g in data.get("gaps", []) if isinstance(data.get("gaps"), list) else []:
+                    if isinstance(g, dict) and isinstance(g.get("query"), str) and g["query"].strip():
+                        sq = known.get(_key(str(g.get("sub_question", ""))))
+                        if sq:
+                            gaps.append((sq, " ".join(g["query"].split())))
+                gaps = gaps[:3]
             except (LLMError, KeyError, TypeError, AttributeError) as exc:
                 print(f"  ! reflection failed: {exc}")
         else:
