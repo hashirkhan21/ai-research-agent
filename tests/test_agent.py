@@ -339,3 +339,16 @@ def test_a_repeated_or_empty_planned_sub_question_is_skipped():
         ("What does RAG cost?", ["RAG cost per request"]),
         ("What is fine-tuning good for?", ["What is fine-tuning good for?"]),
     ]
+
+
+def test_the_same_quote_twice_from_one_source_is_one_note():
+    class Repeats(ScriptedLLM):
+        def complete(self, system, user, max_tokens=1024):
+            if system.startswith("You take research notes") and "[1]" in user:
+                quote = user.split("\n")[3].split(". ")[0]
+                return json.dumps({"notes": [{"claim": "a", "quote": quote}, {"claim": "b", "quote": " " + quote + " "}]})
+            return super().complete(system, user, max_tokens)
+
+    report = ResearchAgent(Repeats(), LocalCorpus(CORPUS)).run(Q)
+    pairs = [(n.source_id, " ".join(n.quote.split())) for n in report.notes if n.sub_question == "What does RAG cost?"]
+    assert pairs and len(pairs) == len(set(pairs))

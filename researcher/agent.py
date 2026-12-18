@@ -294,8 +294,12 @@ class ResearchAgent:
                     s, src = cands[i]
                     notes.append(Note(sub_q, s, s, src.id))
                     self._used.add(s)
-        kept = [n for n in notes if self._grounded(n)]
-        dropped = len(notes) - len(kept)
+        kept, seen = [], set()
+        for n in notes:
+            if self._grounded(n) and (key := (n.source_id, normalize_quote(n.quote))) not in seen:
+                seen.add(key)  # a model often returns the same sentence for two claims: one bullet is enough
+                kept.append(n)
+        dropped = sum(not self._grounded(n) for n in notes)
         self._log("notes", f"{len(kept)} grounded notes{f', {dropped} dropped (quote not in source)' if dropped else ''} for: {sub_q[:60]}", t0)
         return kept[: self.notes_per_sq + 2]
 
