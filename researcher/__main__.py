@@ -50,12 +50,15 @@ def main(argv: list[str] | None = None) -> None:
         llm = LLMClient()
     except LLMError as exc:
         p.error(str(exc))
+    out = Path(a.out)
+    try:  # checked now: finding out after a run of paid searches and model calls would waste them
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        p.error(f"--out {a.out!r} can't be used as the reports folder: {exc.strerror or exc}")
 
     print(f"research-agent: llm={llm.config.provider} search={a.search}")
     t0 = time.perf_counter()
     report = ResearchAgent(llm, make_search(a.search, a.corpus), max_sources=a.max_sources, max_rounds=a.rounds).run(a.question)
-    out = Path(a.out)
-    out.mkdir(parents=True, exist_ok=True)
     slug = slugify(a.question)
     (out / f"{slug}.md").write_text(report.markdown, encoding="utf-8")
     (out / f"{slug}.trace.json").write_text(report.trace_json(), encoding="utf-8")

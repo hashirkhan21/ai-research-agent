@@ -139,6 +139,7 @@ def test_report_file_name_never_empty():
     (["q", "--corpus", "no/such/dir"], {}, "is not a folder"),
     (["q", "--corpus", "tests"], {}, "has no .md files"),
     (["q"], {"LLM_PROVIDER": "openai"}, "LLM_MODEL"),
+    (["q", "--out", "README.md"], {}, "can't be used as the reports folder"),  # a file, not a folder
 ])
 def test_cli_explains_bad_setup(monkeypatch, capsys, argv, env, message):
     from researcher.__main__ import main
