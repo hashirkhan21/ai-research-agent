@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from dataclasses import asdict, dataclass, field
 
 from .llm import LLMClient, LLMError
@@ -87,6 +88,26 @@ brackets, like [2] or [1][3]. Do not use any facts that are not in the notes. Do
 # ----------------------------------------------------------------- agent
 
 _CITE_RE = re.compile(r"\[(\d+(?:\s*[,;]\s*\d+)*)\]")
+
+
+_TRACKING = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "ref_src"}  # plus every utm_* parameter
+
+
+def canonical_url(url: str) -> str:
+    """One key per page: drops tracking params, fragments, "www.", default ports and trailing slashes.
+
+    Search engines often return the same article as http/https, with and without "www." or with
+    utm_ tags; without this it would be read, numbered and cited as two different sources.
+    """
+    parts = urlsplit(url.strip())
+    if parts.scheme not in ("http", "https"):
+        return url.strip()
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    if parts.port and parts.port not in (80, 443):
+        host = f"{host}:{parts.port}"
+    query = urlencode(sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                             if not (k.lower().startswith("utm_") or k.lower() in _TRACKING)))
+    return urlunsplit(("https", host, parts.path.rstrip("/") or "/", query, ""))
 
 
 def citation_ids(md: str) -> list[int]:
@@ -172,8 +193,10 @@ class ResearchAgent:
             self._log("search", f"{query!r} failed: {exc}", t0)
             return found
         for r in results:
-            if r.url in self.sources:
-                found.append(self.sources[r.url])
+            key = canonical_url(r.url)
+            if key in self.sources:
+                if self.sources[key] not in found:
+                    found.append(self.sources[key])
                 continue
             if len(self.sources) >= self.max_sources:
                 break
@@ -185,7 +208,7 @@ class ResearchAgent:
             if len(text) < 200:
                 continue
             src = Source(len(self.sources) + 1, r.url, title or r.title, text[:20000])
-            self.sources[r.url] = src
+            self.sources[key] = src
             found.append(src)
         self._log("search", f"{query!r} -> {len(results)} results, {len(self.sources)} sources read so far", t0)
         return found

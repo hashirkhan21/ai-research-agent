@@ -151,3 +151,37 @@ def test_offline_brief_ends_with_a_clean_checks_section():
     report = ResearchAgent(offline(), LocalCorpus(CORPUS)).run(Q)
     footer = report.markdown.split("## Checks")[1]
     assert "15 of 15 factual lines cite a source" in footer and "Warning" not in footer
+
+
+@pytest.mark.parametrize("a, b", [
+    ("https://www.example.com/post/", "http://example.com/post"),
+    ("https://example.com/post?utm_source=x&id=3", "https://example.com/post?id=3#intro"),
+    ("https://EXAMPLE.com:443/a?b=2&a=1", "https://example.com/a?a=1&b=2"),
+])
+def test_canonical_url_merges_the_same_page(a, b):
+    from researcher.agent import canonical_url
+    assert canonical_url(a) == canonical_url(b)
+
+
+def test_canonical_url_keeps_different_pages_apart():
+    from researcher.agent import canonical_url
+    assert canonical_url("https://example.com/a?id=1") != canonical_url("https://example.com/a?id=2")
+    assert canonical_url("https://example.com/a") != canonical_url("https://example.org/a")
+    assert canonical_url("https://example.com/a?reference=7") != canonical_url("https://example.com/a")
+
+
+def test_same_article_under_two_urls_is_one_source():
+    from researcher.tools import SearchResult
+
+    class TwoUrls:
+        page = "Retrieval adds documents to the prompt so answers can cite them. " * 10
+
+        def search(self, query, k):
+            return [SearchResult("https://www.example.com/rag?utm_source=x", "RAG"),
+                    SearchResult("http://example.com/rag/", "RAG (copy)")]
+
+        def fetch(self, url):
+            return "RAG", self.page
+
+    agent = ResearchAgent(offline(), TwoUrls())
+    assert len(agent.gather("rag")) == 1 and len(agent.sources) == 1
