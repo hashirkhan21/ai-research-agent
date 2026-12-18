@@ -117,6 +117,20 @@ def offline_plan(question: str) -> list[tuple[str, list[str]]]:
     ]
 
 
+def checks_footer(checks: dict) -> str:
+    """A short, honest note at the end of every brief, so a reader sees the checks without the trace file."""
+    cited, total = checks["lines_with_citation"].split("/")
+    lines = ["## Checks", "",
+             f"- {cited} of {total} factual lines cite a source; {checks['sources_cited']} of "
+             f"{checks['sources_read']} sources read are cited."]
+    if checks["invalid_citations"]:
+        bad = ", ".join(f"[{n}]" for n in checks["invalid_citations"])
+        lines.append(f"- **Warning:** {bad} do not match any source that was read. Treat those lines as unsupported.")
+    if cited != total:
+        lines.append("- Lines without a citation are not backed by a source note.")
+    return "\n".join(lines)
+
+
 class ResearchAgent:
     def __init__(self, llm: LLMClient, search, results_per_query: int = 4, max_sources: int = 10,
                  max_rounds: int = 2, notes_per_sub_question: int = 3):
@@ -293,8 +307,8 @@ class ResearchAgent:
         used = sorted(set(citation_ids(md)))
         srcs = sorted(self.sources.values(), key=lambda s: s.id)
         refs = "\n".join(f"{s.id}. [{s.title}]({s.url})" for s in srcs if s.id in used)
-        full = f"# {question}\n\n{md}\n\n## Sources\n\n{refs}\n"
         checks = self.verify(md)
+        full = f"# {question}\n\n{md}\n\n## Sources\n\n{refs}\n\n{checks_footer(checks)}\n"
         self.trace.append(Step("verify", json.dumps(checks), 0.0))
         print(f"  [verify] {checks}")
         notes = [n for ns in notes_by_sq.values() for n in ns]

@@ -12,7 +12,8 @@ and "what should we choose" questions, where a client needs an answer they can v
 - **Grounded notes**: every note carries a verbatim quote from a page the agent actually fetched. Quotes the
   model invents are detected (the text is not in the source) and dropped before the report is written.
 - **Citation check**: after writing, the agent verifies that every `[n]` points to a real source and counts
-  how many factual lines carry a citation. The result is saved with the report.
+  how many factual lines carry a citation. The result ends every brief in a `## Checks` section, with a
+  warning when a citation points at no source.
 - **Full trace**: each run writes `*.trace.json` with the plan, every search, every note and its quote,
   and the checks, so a reviewer can see why the brief says what it says.
 - **Safe fetching**: pages are read only from public http(s) hosts (checked again on every redirect, so a

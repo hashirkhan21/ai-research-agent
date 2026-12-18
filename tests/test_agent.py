@@ -64,6 +64,7 @@ def test_invented_quotes_are_dropped_and_bad_citations_flagged():
     claims = [n.claim for n in report.notes]
     assert "real" in claims and "invented" not in claims
     assert report.checks["invalid_citations"] == [9]
+    assert "**Warning:** [9] do not match any source" in report.markdown.split("## Checks")[1]
 
 
 def test_grounding_ignores_whitespace_differences():
@@ -144,3 +145,9 @@ def test_cli_explains_bad_setup(monkeypatch, capsys, argv, env, message):
     with pytest.raises(SystemExit) as exit_info:
         main(argv)
     assert exit_info.value.code == 2 and message in capsys.readouterr().err
+
+
+def test_offline_brief_ends_with_a_clean_checks_section():
+    report = ResearchAgent(offline(), LocalCorpus(CORPUS)).run(Q)
+    footer = report.markdown.split("## Checks")[1]
+    assert "15 of 15 factual lines cite a source" in footer and "Warning" not in footer
