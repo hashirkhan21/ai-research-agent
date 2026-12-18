@@ -193,6 +193,7 @@ class ResearchAgent:
         self.sources: dict[str, Source] = {}
         self.trace: list[Step] = []
         self._used: set[str] = set()
+        self._topic: set[str] = set()   # keywords of the question, for the offline relevance check
 
     # -- helpers
     def _log(self, kind: str, detail: str, t0: float) -> None:
@@ -268,6 +269,11 @@ class ResearchAgent:
                 for found in pool.map(read, sources):
                     notes.extend(found)
         else:
+            # The plan's generic words ("costs risks limitations") match almost any page. If none of the pages
+            # found for this sub-question shares a keyword with the question itself, the search missed the
+            # topic, and quoting them would answer a different question.
+            if self._topic and not any(self._topic & set(tokens(f"{src.title} {src.text}")) for src in sources):
+                sources = []
             cands = [(s, src) for src in sources for s in sentences(src.text) if s not in self._used]
             if cands:
                 bm = BM25([c[0] for c in cands])
@@ -320,6 +326,8 @@ class ResearchAgent:
         for sq, ns in notes_by_sq.items():
             if ns:
                 parts.append(f"- {ns[0].quote} [{ns[0].source_id}]")
+        if not any(notes_by_sq.values()):
+            parts.append("- The sources searched had nothing on this question.")
         for sq, ns in notes_by_sq.items():
             parts += ["", f"## {sq.split(' (')[0]}", ""]
             for n in ns[1:]:
@@ -349,6 +357,7 @@ class ResearchAgent:
     # -- the loop
     def run(self, question: str) -> Report:
         self.sources, self.trace, self._used, self._searched = {}, [], set(), set()
+        self._topic = set(tokens(question))
         plan = self.plan(question)
         notes_by_sq: dict[str, list[Note]] = {}
         for sq, queries in plan:

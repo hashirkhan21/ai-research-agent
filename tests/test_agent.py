@@ -289,3 +289,9 @@ def test_corpus_reads_windows_line_endings_and_quoted_titles(tmp_path):
     )
     corpus = LocalCorpus(tmp_path)
     assert corpus.fetch("https://example.com/a") == ("Pricing: a guide", "Usage pricing lowers churn.")
+
+
+def test_offline_report_says_so_when_the_sources_miss_the_topic():
+    report = ResearchAgent(offline(), LocalCorpus(CORPUS)).run("zzqx flibber")
+    assert "The sources searched had nothing on this question." in report.markdown
+    assert report.notes == [] and report.checks["citations"] == 0
