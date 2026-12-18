@@ -157,6 +157,7 @@ class ResearchAgent:
                  max_rounds: int = 2, notes_per_sub_question: int = 3):
         self.llm, self.search = llm, search
         self.k, self.max_sources, self.max_rounds = results_per_query, max_sources, max_rounds
+        self._searched: set[str] = set()
         self.notes_per_sq = notes_per_sub_question
         self.sources: dict[str, Source] = {}
         self.trace: list[Step] = []
@@ -187,6 +188,7 @@ class ResearchAgent:
     def gather(self, query: str) -> list[Source]:
         t0 = time.perf_counter()
         found = []
+        self._searched.add(query.strip().lower())
         try:
             results = self.search.search(query, self.k)
         except Exception as exc:  # network/API errors should not kill the run
@@ -309,7 +311,7 @@ class ResearchAgent:
 
     # -- the loop
     def run(self, question: str) -> Report:
-        self.sources, self.trace, self._used = {}, [], set()
+        self.sources, self.trace, self._used, self._searched = {}, [], set(), set()
         plan = self.plan(question)
         notes_by_sq: dict[str, list[Note]] = {}
         for sq, queries in plan:
@@ -319,7 +321,9 @@ class ResearchAgent:
                     found[s.id] = s
             notes_by_sq[sq] = self.take_notes(sq, list(found.values()), " ".join(queries))
         for _ in range(self.max_rounds - 1):
-            gaps = self.reflect(question, notes_by_sq)
+            # A query already run returns the same pages, so a repeated gap would only burn a round.
+            gaps = [(sq, q) for sq, q in self.reflect(question, notes_by_sq)
+                    if q.strip().lower() not in self._searched]
             if not gaps:
                 break
             for sq, q in gaps:

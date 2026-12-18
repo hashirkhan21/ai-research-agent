@@ -185,3 +185,25 @@ def test_same_article_under_two_urls_is_one_source():
 
     agent = ResearchAgent(offline(), TwoUrls())
     assert len(agent.gather("rag")) == 1 and len(agent.sources) == 1
+
+
+def test_reflection_never_repeats_a_search():
+    corpus = LocalCorpus(CORPUS)
+    queries = []
+
+    class Counting:
+        def search(self, q, k=5):
+            queries.append(q.strip().lower())
+            return corpus.search(q, k)
+
+        fetch = staticmethod(corpus.fetch)
+
+    class StuckReviewer(ScriptedLLM):  # keeps naming the same gap every round
+        def complete(self, system, user, max_tokens=1024):
+            if system.startswith("You review"):
+                return json.dumps({"gaps": [{"sub_question": "What does RAG cost?", "query": "RAG pricing per month"}]})
+            return super().complete(system, user, max_tokens)
+
+    ResearchAgent(StuckReviewer(), Counting(), max_rounds=4).run(Q)
+    assert queries.count("rag pricing per month") == 1
+    assert len(queries) == len(set(queries))
