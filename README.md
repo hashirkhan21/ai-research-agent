@@ -73,9 +73,9 @@ research-agent: llm=offline search=local
   [plan] 5 sub-questions (template)
   [search] 'RAG how it works retrieves documents' -> 4 results, 4 sources read so far
   [notes] 3 grounded notes for: How does RAG work?
-  [search] 'fine-tuning training weights good for' -> 4 results, 6 sources read so far
+  [search] 'fine-tuning training weights good for' -> 4 results, 5 sources read so far
   [notes] 3 grounded notes for: How does fine-tuning work and what is it good for?
-  [search] 'cost RAG fine-tuning upfront ongoing per request' -> 4 results, 6 sources read so far
+  [search] 'cost RAG fine-tuning upfront ongoing per request' -> 4 results, 5 sources read so far
   [notes] 3 grounded notes for: How do the costs of RAG and fine-tuning compare?
   [search] 'risk failure hallucination security customer support assistant' -> 4 results, 7 sources read so far
   [notes] 3 grounded notes for: What risks and failure modes should you plan for?
@@ -83,7 +83,7 @@ research-agent: llm=offline search=local
   [notes] 3 grounded notes for: Which should you choose for a customer support assistant?
   [reflect] 0 gaps to research further
   [write] report assembled (extractive)
-  [verify] {'citations': 15, 'invalid_citations': [], 'sources_cited': 6, 'sources_read': 7, 'lines_with_citation': '15/15'}
+  [verify] {'citations': 15, 'invalid_citations': [], 'sources_cited': 5, 'sources_read': 7, 'lines_with_citation': '15/15'}
 
 done in 0.00s -> reports/should-a-small-business-use-rag-or-fine-tuning-for-a-custome.md (+ .trace.json)
 ```
@@ -93,21 +93,19 @@ Excerpt of the brief it wrote (`reports/should-a-small-business-use-rag-or-fine-
 ```markdown
 ## How do the costs of RAG and fine-tuning compare?
 
-- Fine-tuning has a larger upfront cost: preparing and labelling training data, running training jobs,
-  and evaluating each new model version. [2]
-- Once trained, a fine-tuned smaller model can be cheaper per request than a large model with long
-  retrieved prompts. [2]
+- Fine-tuning has a larger upfront cost: preparing and labelling training data, running training jobs, and evaluating each new model version. [3]
+- Once trained, a fine-tuned smaller model can be cheaper per request than a large model with long retrieved prompts. [3]
 
 ## Which should you choose for a customer support assistant?
 
-- A common pattern is to use retrieval for knowledge and fine-tuning for behaviour: the retrieved
-  documents supply current facts, while a fine-tuned model follows the company's tone, escalation
-  rules and output format. [6]
+- Teams that grounded their assistant in the help center through retrieval found it easier to keep answers current, because editing a help article immediately changed the assistant's answers. [6]
+- Updating the assistant's knowledge only requires re-indexing documents, with no model training. [1]
 
 ## Sources
 
-2. [Comparing the cost of RAG and fine-tuning](https://ai-economics.example.com/rag-vs-fine-tuning-costs)
-6. [Combining retrieval and fine-tuning](https://docs.example.com/guides/combining-rag-and-fine-tuning)
+1. [Retrieval-augmented generation explained](https://docs.example.com/guides/retrieval-augmented-generation)
+3. [Comparing the cost of RAG and fine-tuning](https://ai-economics.example.com/rag-vs-fine-tuning-costs)
+6. [Lessons from deploying AI support assistants](https://cx-blog.example.net/ai-support-assistants-lessons)
 ```
 
 The off-topic gardening article in the corpus is never cited.
