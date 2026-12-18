@@ -35,7 +35,7 @@ def sentences(text: str) -> list[str]:
 
 
 class _TextExtractor(HTMLParser):
-    SKIP = {"script", "style", "nav", "footer", "header", "aside", "noscript", "form"}
+    SKIP = {"script", "style", "nav", "footer", "header", "aside", "noscript", "form", "svg", "template", "iframe"}
 
     def __init__(self):
         super().__init__()
@@ -47,7 +47,7 @@ class _TextExtractor(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in self.SKIP:
             self.depth += 1
-        if tag == "title":
+        if tag == "title" and not self.depth and not self.title:  # not an <svg><title> icon label
             self._in_title = True
         if tag in ("p", "li", "h1", "h2", "h3", "br", "div", "tr"):
             self.parts.append("\n")

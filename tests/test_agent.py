@@ -207,3 +207,14 @@ def test_reflection_never_repeats_a_search():
     ResearchAgent(StuckReviewer(), Counting(), max_rounds=4).run(Q)
     assert queries.count("rag pricing per month") == 1
     assert len(queries) == len(set(queries))
+
+
+def test_icon_titles_and_inline_svg_do_not_leak_into_the_page():
+    html = ("<html><head><title>Pricing guide</title></head><body>"
+            "<svg><title>Search icon</title><text>Q</text></svg>"
+            "<p>Plans start at ten dollars.</p><template><p>hidden row</p></template>"
+            "<svg><title>Close</title></svg><title>second title</title></body></html>")
+    title, text = html_to_text(html)
+    assert title == "Pricing guide"
+    assert "Plans start at ten dollars." in text
+    assert "icon" not in text and "hidden row" not in text and "Close" not in text
