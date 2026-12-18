@@ -319,3 +319,22 @@ def test_a_page_that_failed_is_not_fetched_again_in_the_same_run():
     agent.gather("first query")
     agent.gather("second query")
     assert sorted(fetched) == ["https://slow.example/page", "https://tiny.example/"]
+
+
+def test_a_repeated_or_empty_planned_sub_question_is_skipped():
+    class Repeating(ScriptedLLM):
+        def complete(self, system, user, max_tokens=1024):
+            if system.startswith("You plan"):
+                return json.dumps({"sub_questions": [
+                    {"question": "What does RAG cost?", "queries": ["RAG cost per request"]},
+                    {"question": "  ", "queries": ["anything"]},
+                    {"question": "what does  RAG cost?", "queries": ["RAG pricing"]},
+                    {"question": "What is fine-tuning good for?", "queries": ["", None]},
+                ]})
+            return super().complete(system, user, max_tokens)
+
+    agent = ResearchAgent(Repeating(), LocalCorpus(CORPUS))
+    assert agent.plan(Q) == [
+        ("What does RAG cost?", ["RAG cost per request"]),
+        ("What is fine-tuning good for?", ["What is fine-tuning good for?"]),
+    ]

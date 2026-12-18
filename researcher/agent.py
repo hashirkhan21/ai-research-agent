@@ -207,7 +207,15 @@ class ResearchAgent:
         if not self.llm.is_offline:
             try:
                 data = self.llm.complete_json(PLAN_PROMPT, question, 800)
-                plan = [(s["question"], list(s.get("queries") or [s["question"]])[:2]) for s in data["sub_questions"]][:5]
+                plan, seen = [], set()
+                for s in data["sub_questions"]:
+                    sq = " ".join(str(s["question"]).split())
+                    if not sq or sq.lower() in seen:  # a repeat would overwrite the first one's notes
+                        continue
+                    seen.add(sq.lower())
+                    queries = [" ".join(q.split()) for q in (s.get("queries") or []) if isinstance(q, str)]
+                    plan.append((sq, [q for q in queries if q][:2] or [sq]))
+                plan = plan[:5]
                 if plan:
                     self._log("plan", f"{len(plan)} sub-questions (llm)", t0)
                     return plan
