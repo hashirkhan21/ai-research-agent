@@ -7,6 +7,7 @@ and the final report is checked so every citation points at a real source.
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 import re
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -172,11 +173,12 @@ def checks_footer(checks: dict) -> str:
 
 class ResearchAgent:
     def __init__(self, llm: LLMClient, search, results_per_query: int = 4, max_sources: int = 10,
-                 max_rounds: int = 2, notes_per_sub_question: int = 3):
+                 max_rounds: int = 2, notes_per_sub_question: int = 3, workers: int = 4):
         self.llm, self.search = llm, search
         self.k, self.max_sources, self.max_rounds = results_per_query, max_sources, max_rounds
         self._searched: set[str] = set()
         self.notes_per_sq = notes_per_sub_question
+        self.workers = workers  # parallel note-taking calls to the model
         self.sources: dict[str, Source] = {}
         self.trace: list[Step] = []
         self._used: set[str] = set()
@@ -238,17 +240,22 @@ class ResearchAgent:
         t0 = time.perf_counter()
         notes: list[Note] = []
         if not self.llm.is_offline:
-            for src in sources:
+            def read(src: Source) -> list[Note]:
                 try:
                     data = self.llm.complete_json(NOTES_PROMPT, f"Sub-question: {sub_q}\n\nSource [{src.id}] {src.title}\n{src.text[:8000]}", 800)
                     raw = data.get("notes") if isinstance(data, dict) else None
                     if not isinstance(raw, list):
                         raise LLMError(f"expected a list of notes, got {type(raw).__name__}")
-                    for n in raw:
-                        if isinstance(n, dict) and n.get("quote"):
-                            notes.append(Note(sub_q, str(n.get("claim") or n["quote"]), str(n["quote"]), src.id))
+                    return [Note(sub_q, str(n.get("claim") or n["quote"]), str(n["quote"]), src.id)
+                            for n in raw if isinstance(n, dict) and n.get("quote")]
                 except LLMError as exc:
                     print(f"  ! notes failed for source {src.id}: {exc}")
+                    return []
+
+            # One model call per source; they are independent, so run a few at once. map keeps source order.
+            with ThreadPoolExecutor(max_workers=max(1, min(self.workers, len(sources) or 1))) as pool:
+                for found in pool.map(read, sources):
+                    notes.extend(found)
         else:
             cands = [(s, src) for src in sources for s in sentences(src.text) if s not in self._used]
             if cands:

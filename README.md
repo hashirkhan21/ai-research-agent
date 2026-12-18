@@ -11,6 +11,7 @@ and "what should we choose" questions, where a client needs an answer they can v
 
 - **Grounded notes**: every note carries a verbatim quote from a page the agent actually fetched. Quotes the
   model invents are detected (the text is not in the source) and dropped before the report is written.
+  With a model configured, sources are read four at a time (`workers=4`), so note-taking is not one long queue.
 - **Citation check**: after writing, the agent verifies that every `[n]` points to a real source and counts
   how many factual lines carry a citation. The result ends every brief in a `## Checks` section, with a
   warning when a citation points at no source.

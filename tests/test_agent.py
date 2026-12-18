@@ -228,3 +228,35 @@ def test_clean_brief_removes_fences_titles_and_model_sources():
     assert "Some page" not in out and "## Open questions" in out and "Cost at scale" in out
     assert clean_brief("## Summary\n\nPlain [2].") == "## Summary\n\nPlain [2]."
     assert clean_brief("## Summary\n\nSee references below [1].") == "## Summary\n\nSee references below [1]."
+
+
+def test_notes_are_taken_in_parallel_but_kept_in_source_order():
+    import threading
+    import time as _time
+
+    from researcher.agent import Source
+
+    class SlowNotes(ScriptedLLM):
+        def __init__(self):
+            super().__init__()
+            self.active = self.peak = 0
+            self.lock = threading.Lock()
+
+        def complete(self, system, user, max_tokens=1024):
+            with self.lock:
+                self.active += 1
+                self.peak = max(self.peak, self.active)
+            _time.sleep(0.05)
+            with self.lock:
+                self.active -= 1
+            sid = user.split("Source [")[1].split("]")[0]
+            return json.dumps({"notes": [{"claim": f"c{sid}", "quote": f"Fact number {sid} is stated here."}]})
+
+    llm = SlowNotes()
+    agent = ResearchAgent(llm, LocalCorpus(CORPUS), workers=4)
+    srcs = [Source(i, f"https://e.example/{i}", f"t{i}", f"Intro. Fact number {i} is stated here. More.") for i in range(1, 7)]
+    agent.sources = {s.url: s for s in srcs}
+    t0 = _time.perf_counter()
+    notes = agent.take_notes("q", srcs)
+    assert llm.peak > 1 and _time.perf_counter() - t0 < 0.05 * 6
+    assert [n.source_id for n in notes][:3] == [1, 2, 3]
