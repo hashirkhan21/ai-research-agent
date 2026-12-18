@@ -124,6 +124,11 @@ dropped, that a citation to a source that does not exist is flagged, that the of
 cited, and that HTML cleaning and BM25 ranking behave.
 `tests/test_llm_client.py` fakes the HTTP layer to check the LLM client's retry rules: rate limits,
 5xx errors and timeouts are retried, a bad key fails at once.
+`tests/test_fetch.py` and `tests/test_search.py` fake DNS and HTTP to check page fetching (private
+addresses, redirects, content types, size cap) and the Tavily / Brave clients (malformed results, retries).
+
+The search APIs and model providers are only exercised through faked HTTP in these tests, and the sample
+output above comes from offline mode; check a few briefs by hand when you first point it at live APIs.
 
 
 ## Extending
