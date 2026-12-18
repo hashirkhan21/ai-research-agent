@@ -49,14 +49,17 @@ class LocalCorpus:
     def __init__(self, folder: str | Path):
         self.docs: dict[str, tuple[str, str]] = {}
         for path in sorted(Path(folder).glob("*.md")):
-            raw = path.read_text(encoding="utf-8")
+            raw = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")  # files saved on Windows
             meta, body = {}, raw
-            m = re.match(r"---\n(.*?)\n---\n(.*)", raw, re.S)
+            m = re.match(r"---\n(.*?)\n---\n?(.*)", raw, re.S)
             if m:
                 body = m.group(2)
                 for line in m.group(1).splitlines():
                     k, _, v = line.partition(":")
-                    meta[k.strip()] = v.strip()
+                    v = v.strip()
+                    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":  # title: "A: B"
+                        v = v[1:-1]
+                    meta[k.strip()] = v
             url = meta.get("url", f"file://{path.name}")
             self.docs[url] = (meta.get("title", path.stem), body.strip())
         self._urls = list(self.docs)

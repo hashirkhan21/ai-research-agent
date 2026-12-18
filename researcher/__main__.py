@@ -34,8 +34,11 @@ def main(argv: list[str] | None = None) -> None:
     key = {"tavily": "TAVILY_API_KEY", "brave": "BRAVE_API_KEY"}.get(a.search)
     if key and not os.getenv(key):
         p.error(f"--search {a.search} needs {key} set (or use --search local)")
-    if a.search == "local" and a.corpus and not Path(a.corpus).is_dir():
-        p.error(f"--corpus {a.corpus!r} is not a folder")
+    if a.search == "local" and a.corpus:
+        if not Path(a.corpus).is_dir():
+            p.error(f"--corpus {a.corpus!r} is not a folder")
+        if not any(Path(a.corpus).glob("*.md")):
+            p.error(f"--corpus {a.corpus!r} has no .md files in it")
     try:
         llm = LLMClient()
     except LLMError as exc:

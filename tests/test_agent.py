@@ -134,6 +134,7 @@ def test_report_file_name_never_empty():
     (["q", "--search", "brave"], {}, "BRAVE_API_KEY"),
     (["q", "--max-sources", "0"], {}, "at least 1"),
     (["q", "--corpus", "no/such/dir"], {}, "is not a folder"),
+    (["q", "--corpus", "tests"], {}, "has no .md files"),
     (["q"], {"LLM_PROVIDER": "openai"}, "LLM_MODEL"),
 ])
 def test_cli_explains_bad_setup(monkeypatch, capsys, argv, env, message):
@@ -280,3 +281,11 @@ def test_abbreviations_do_not_split_a_sentence():
         "Dr. Smith of Acme said growth will continue next year.",
         "Sales peaked on Jan. 5 and stayed flat after that.",
     ]
+
+
+def test_corpus_reads_windows_line_endings_and_quoted_titles(tmp_path):
+    (tmp_path / "a.md").write_bytes(
+        b'---\r\nurl: https://example.com/a\r\ntitle: "Pricing: a guide"\r\n---\r\nUsage pricing lowers churn.\r\n'
+    )
+    corpus = LocalCorpus(tmp_path)
+    assert corpus.fetch("https://example.com/a") == ("Pricing: a guide", "Usage pricing lowers churn.")
