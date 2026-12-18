@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from researcher.agent import Note, ResearchAgent, citation_ids, offline_plan
 from researcher.llm import LLMClient, LLMConfig
 from researcher.text import BM25, html_to_text, sentences
@@ -116,3 +118,29 @@ def test_malformed_model_json_never_crashes_the_run():
     report = ResearchAgent(Sloppy(), LocalCorpus(CORPUS)).run(Q)
     assert len(report.sub_questions) == 5  # fell back to the template plan
     assert report.notes and all(n.quote for n in report.notes)  # only usable notes kept, claim falls back to quote
+
+
+def test_report_file_name_never_empty():
+    from researcher.__main__ import slugify
+    assert slugify("RAG or fine-tuning?") == "rag-or-fine-tuning"
+    assert slugify("كيف تعمل نماذج اللغة؟").startswith("report-")
+    assert not slugify("a" * 59 + " b").endswith("-")
+
+
+@pytest.mark.parametrize("argv, env, message", [
+    (["   "], {}, "question is empty"),
+    (["q", "--search", "tavily"], {}, "TAVILY_API_KEY"),
+    (["q", "--search", "brave"], {}, "BRAVE_API_KEY"),
+    (["q", "--max-sources", "0"], {}, "at least 1"),
+    (["q", "--corpus", "no/such/dir"], {}, "is not a folder"),
+    (["q"], {"LLM_PROVIDER": "openai"}, "LLM_MODEL"),
+])
+def test_cli_explains_bad_setup(monkeypatch, capsys, argv, env, message):
+    from researcher.__main__ import main
+    for var in ("TAVILY_API_KEY", "BRAVE_API_KEY", "LLM_PROVIDER", "LLM_MODEL"):
+        monkeypatch.delenv(var, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(SystemExit) as exit_info:
+        main(argv)
+    assert exit_info.value.code == 2 and message in capsys.readouterr().err

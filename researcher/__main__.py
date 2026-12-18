@@ -2,16 +2,23 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import time
 from pathlib import Path
 
 from .agent import ResearchAgent
-from .llm import LLMClient
+from .llm import LLMClient, LLMError
 from .tools import make_search
 
 
-def main() -> None:
+def slugify(question: str) -> str:
+    """File name for a report; falls back to a timestamp when the question has no latin letters or digits."""
+    slug = re.sub(r"[^a-z0-9]+", "-", question.lower()).strip("-")[:60].strip("-")
+    return slug or time.strftime("report-%Y%m%d-%H%M%S")
+
+
+def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Research a question and write a cited Markdown brief.")
     p.add_argument("question")
     p.add_argument("--search", default="local", choices=["local", "tavily", "brave"])
@@ -19,15 +26,27 @@ def main() -> None:
     p.add_argument("--out", default="reports")
     p.add_argument("--max-sources", type=int, default=10)
     p.add_argument("--rounds", type=int, default=2, help="search rounds including reflection")
-    a = p.parse_args()
+    a = p.parse_args(argv)
+    if not a.question.strip():
+        p.error("the question is empty")
+    if a.max_sources < 1 or a.rounds < 1:
+        p.error("--max-sources and --rounds must be at least 1")
+    key = {"tavily": "TAVILY_API_KEY", "brave": "BRAVE_API_KEY"}.get(a.search)
+    if key and not os.getenv(key):
+        p.error(f"--search {a.search} needs {key} set (or use --search local)")
+    if a.search == "local" and a.corpus and not Path(a.corpus).is_dir():
+        p.error(f"--corpus {a.corpus!r} is not a folder")
+    try:
+        llm = LLMClient()
+    except LLMError as exc:
+        p.error(str(exc))
 
-    llm = LLMClient()
     print(f"research-agent: llm={llm.config.provider} search={a.search}")
     t0 = time.perf_counter()
     report = ResearchAgent(llm, make_search(a.search, a.corpus), max_sources=a.max_sources, max_rounds=a.rounds).run(a.question)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    slug = re.sub(r"[^a-z0-9]+", "-", a.question.lower()).strip("-")[:60]
+    slug = slugify(a.question)
     (out / f"{slug}.md").write_text(report.markdown, encoding="utf-8")
     (out / f"{slug}.trace.json").write_text(report.trace_json(), encoding="utf-8")
     print(f"\ndone in {time.perf_counter() - t0:.2f}s -> {out / (slug + '.md')} (+ .trace.json)")
