@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import time
+import unicodedata
 from pathlib import Path
 
 from .agent import ResearchAgent
@@ -19,7 +20,9 @@ def slugify(question: str) -> str:
     A long question is cut short and given a few characters of its hash, so two questions that start the
     same way ("...for a customer support assistant?" and "...for a sales assistant?") get two files.
     """
-    slug = re.sub(r"[^a-z0-9]+", "-", question.lower()).strip("-")
+    # "Café in São Paulo" -> "cafe-in-sao-paulo" rather than "caf-in-s-o-paulo"
+    ascii_q = unicodedata.normalize("NFKD", question).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_q.lower()).strip("-")
     if len(slug) > 60:
         slug = slug[:53].strip("-") + "-" + hashlib.sha1(question.strip().encode("utf-8")).hexdigest()[:6]
     return slug or time.strftime("report-%Y%m%d-%H%M%S")

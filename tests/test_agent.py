@@ -124,6 +124,7 @@ def test_malformed_model_json_never_crashes_the_run():
 def test_report_file_name_never_empty():
     from researcher.__main__ import slugify
     assert slugify("RAG or fine-tuning?") == "rag-or-fine-tuning"
+    assert slugify("Café prices in São Paulo") == "cafe-prices-in-sao-paulo"
     assert slugify("كيف تعمل نماذج اللغة؟").startswith("report-")
     assert not slugify("a" * 59 + " b").endswith("-")
     long_a = slugify("Should a small business use RAG or fine-tuning for a customer support assistant?")
