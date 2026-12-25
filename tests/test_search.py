@@ -57,6 +57,7 @@ def test_search_api_retries_rate_limits_and_server_errors():
 
 def test_search_api_gives_up_and_does_not_retry_bad_keys():
     import pytest
+
     from researcher.tools import _call_search_api
     calls = []
 

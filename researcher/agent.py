@@ -7,11 +7,11 @@ and the final report is checked so every citation points at a real source.
 from __future__ import annotations
 
 import json
-from concurrent.futures import ThreadPoolExecutor
 import re
 import time
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .llm import LLMClient, LLMError
 from .text import BM25, sentences, tokens
@@ -127,7 +127,7 @@ def offline_plan(question: str) -> list[tuple[str, list[str]]]:
             (f"How does {a} work?", [f"{a} how it works retrieves documents"]),
             (f"How does {b} work and what is it good for?", [f"{b} training weights good for"]),
             (f"How do the costs of {a} and {b} compare?", [f"cost {a} {b} upfront ongoing per request"]),
-            (f"What risks and failure modes should you plan for?", [f"risk failure hallucination security {ctx_kw}"]),
+            ("What risks and failure modes should you plan for?", [f"risk failure hallucination security {ctx_kw}"]),
             (f"Which should you choose{' for ' + ctx if ctx else ''}?", [f"start with {a} then {b} combine pattern {ctx_kw}"]),
         ]
     topic = " ".join(tokens(q))
@@ -360,7 +360,7 @@ class ResearchAgent:
             except LLMError as exc:
                 print(f"  ! writing failed, using extractive report: {exc}")
         parts = ["## Summary", "", "_Extractive summary (offline mode): the most relevant sentences from the sources, quoted as written._", ""]
-        for sq, ns in notes_by_sq.items():
+        for ns in notes_by_sq.values():
             if ns:
                 parts.append(f"- {ns[0].quote} [{ns[0].source_id}]")
         if not any(notes_by_sq.values()):
